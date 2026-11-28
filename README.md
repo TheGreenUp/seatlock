@@ -1,13 +1,12 @@
 # SeatLock
 
-SeatLock is a learning project for an event seat reservation platform. The backend exposes a ping endpoint and a read-only event catalog backed by PostgreSQL.
+SeatLock is a learning project for an event seat reservation platform. The backend exposes a ping endpoint and a read-only event catalog. PostgreSQL stores events and the seats assigned to each event.
 
 ## Requirements
 
 - JDK 21. Check the active JDK with `java -version`.
 - Spring Boot 4.2.0, configured in the backend POM.
 - Maven 3.10.1, downloaded by the included Maven Wrapper on first use. A separate Maven installation is not required.
-
 - PostgreSQL 17 for local development. The example below runs it with Docker.
 - A running Docker engine for the test suite. Testcontainers starts its own PostgreSQL instance.
 
@@ -84,17 +83,26 @@ In Windows PowerShell, use `curl.exe`. An empty catalog returns `[]`. When event
 
 Events are sorted by `startsAt` ascending, then by `id` ascending when two events start at the same instant. Spring Data JPA applies this order when reading PostgreSQL. The controller returns an `EventDto` for each row so the HTTP contract stays separate from the persistence model.
 
-The Flyway migration creates the schema. The response example above illustrates a populated database. Press `Ctrl+C` in the application terminal to stop the backend.
+The example shows an existing catalog. Migrations create empty tables. Press `Ctrl+C` in the application terminal to stop the backend.
 
-### Check the Flyway migration
+### Verify Flyway migrations
 
-On the first start with an empty database, Flyway applies V1 and creates the `events` table. Stop and restart the backend with the same connection settings, keeping the database intact. Flyway should report that the schema is up to date. For the Docker example, inspect the migration history with:
+On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) and then V2 (`seats`). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.
+
+For the Docker example above, inspect the migration history with:
 
 ```sh
 docker exec seatlock-postgres psql -U seatlock -d seatlock -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
 ```
 
-After both starts, expect one successful entry for version `1`.
+Expect one successful entry each for versions `1` and `2`. Restarting the backend leaves both entries unchanged.
+
+## Database schema
+
+- [V1 — Events](backend/src/main/resources/db/migration/V1__create_events.sql) creates `events` with a generated numeric ID, a required nonblank name, and a required start time.
+- [V2 — Seats](backend/src/main/resources/db/migration/V2__create_seats.sql) creates `seats` with a generated numeric ID, a required `event_id` referencing `events.id`, and a required nonblank `label` such as `A1`.
+
+A label is unique within its event. For example, two different events can each have an `A1`, while a second `A1` in the same event is rejected. Label comparison is case-sensitive, so `A1` and `a1` are distinct. PostgreSQL also rejects deleting an event that still has seats. Seat inventory is currently managed at the database level.
 
 ## Run tests
 
@@ -110,6 +118,7 @@ Testcontainers starts disposable PostgreSQL 17 instances for the database-backed
 
 - `BackendApplicationTests` checks that the Spring application context starts with PostgreSQL and its Flyway schema.
 - `EventControllerIntegrationTest` sends requests through MockMvc against real PostgreSQL. It checks HTTP `200`, JSON content type, the empty array, the populated response, ordering by start time and ID, and conversion of offset timestamps to UTC.
+- `SeatSchemaIntegrationTest` verifies a fresh install and an upgrade from V1 with existing data. It also checks generated seat IDs, event references, nonblank labels, per-event uniqueness and case sensitivity, and the restriction on deleting events with seats.
 - `PingControllerTest` checks HTTP `200` and the JSON `message` field through MockMvc.
 
 GitHub Actions runs the same Maven verification on Linux with JDK 21 when a pull request targeting `main` is opened or updated.
