@@ -84,6 +84,37 @@ class EventControllerIntegrationTest {
     }
 
     @Test
+    void returnsOnlyRequestedEventSeatsOrderedById() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO events (id, name, starts_at) OVERRIDING SYSTEM VALUE
+                VALUES
+                    (100, 'Requested event', TIMESTAMPTZ '2026-12-13 18:00:00+00'),
+                    (200, 'Other event', TIMESTAMPTZ '2026-12-14 18:00:00+00')
+                """);
+        jdbcTemplate.update("""
+                INSERT INTO seats (id, event_id, label) OVERRIDING SYSTEM VALUE
+                VALUES
+                    (30, 100, 'A3'),
+                    (5, 200, 'FOREIGN'),
+                    (10, 100, 'A1'),
+                    (20, 100, 'A2')
+                """);
+
+        mockMvc.perform(get("/api/v1/events/100/seats"))
+                .andExpectAll(
+                        status().isOk(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        content().json("""
+                                [
+                                  {"id": 10, "eventId": 100, "label": "A1"},
+                                  {"id": 20, "eventId": 100, "label": "A2"},
+                                  {"id": 30, "eventId": 100, "label": "A3"}
+                                ]
+                                """, JsonCompareMode.STRICT)
+                );
+    }
+
+    @Test
     void returnsNotFoundForUnknownPositiveEventId() throws Exception {
         mockMvc.perform(get("/api/v1/events/999/seats"))
                 .andExpectAll(

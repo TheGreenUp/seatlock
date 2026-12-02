@@ -9,5 +9,5 @@ import java.util.List;
 @Repository
 public interface SeatsRepository extends JpaRepository<Seat, Long> {
 
-    List<Seat> findSeatsByEventId(Long eventId);
+    List<Seat> findSeatsByEventIdOrderByIdAsc(Long eventId);
 }

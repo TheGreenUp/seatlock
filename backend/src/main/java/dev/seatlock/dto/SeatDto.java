@@ -4,7 +4,6 @@ import lombok.Data;
 
 @Data
 public class SeatDto {
-    public Long id;
-    private Long eventId;
+    private Long id;
     private String label;
 }

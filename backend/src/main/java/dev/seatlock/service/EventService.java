@@ -30,6 +30,6 @@ public class EventService {
         if (!eventRepository.existsById(eventId)) {
             throw new EventNotFoundException();
         }
-        return seatsRepository.findSeatsByEventId(eventId);
+        return seatsRepository.findSeatsByEventIdOrderByIdAsc(eventId);
     }
 }
