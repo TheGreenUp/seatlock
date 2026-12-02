@@ -67,4 +67,65 @@ class EventControllerIntegrationTest {
                                 """, JsonCompareMode.STRICT)
                 );
     }
+
+    @Test
+    void returnsEmptySeatArrayForKnownEventWithoutSeats() throws Exception {
+        jdbcTemplate.update("""
+                INSERT INTO events (id, name, starts_at) OVERRIDING SYSTEM VALUE
+                VALUES (77, 'Known event', TIMESTAMPTZ '2026-12-13 18:00:00+00')
+                """);
+
+        mockMvc.perform(get("/api/v1/events/77/seats"))
+                .andExpectAll(
+                        status().isOk(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        content().json("[]", JsonCompareMode.STRICT)
+                );
+    }
+
+    @Test
+    void returnsNotFoundForUnknownPositiveEventId() throws Exception {
+        mockMvc.perform(get("/api/v1/events/999/seats"))
+                .andExpectAll(
+                        status().isNotFound(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        content().json("""
+                                {
+                                  "status": 404,
+                                  "code": "EVENT_NOT_FOUND",
+                                  "message": "Event was not found"
+                                }
+                                """, JsonCompareMode.STRICT)
+                );
+    }
+
+    @Test
+    void returnsBadRequestForNonNumericEventId() throws Exception {
+        assertInvalidEventId("not-a-number");
+    }
+
+    @Test
+    void returnsBadRequestForZeroEventId() throws Exception {
+        assertInvalidEventId("0");
+    }
+
+    @Test
+    void returnsBadRequestForNegativeEventId() throws Exception {
+        assertInvalidEventId("-5");
+    }
+
+    private void assertInvalidEventId(String eventId) throws Exception {
+        mockMvc.perform(get("/api/v1/events/{eventId}/seats", eventId))
+                .andExpectAll(
+                        status().isBadRequest(),
+                        content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
+                        content().json("""
+                                {
+                                  "status": 400,
+                                  "code": "INVALID_EVENT_ID",
+                                  "message": "Event ID must be a positive number"
+                                }
+                                """, JsonCompareMode.STRICT)
+                );
+    }
 }
