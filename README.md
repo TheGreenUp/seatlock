@@ -85,6 +85,25 @@ Events are sorted by `startsAt` ascending, then by `id` ascending when two event
 
 The example shows an existing catalog. Migrations create empty tables. Press `Ctrl+C` in the application terminal to stop the backend.
 
+### List seats for an event
+
+`GET /api/v1/events/{eventId}/seats` returns the seats assigned to one event:
+
+```sh
+curl -i http://localhost:8080/api/v1/events/30/seats
+```
+
+A successful response uses HTTP `200 OK`. Each item contains the seat `id` and `label`. Seats are ordered by `id` ascending:
+
+```json
+[
+  {"id": 101, "label": "A1"},
+  {"id": 102, "label": "A2"}
+]
+```
+
+An existing event without assigned seats returns `200 OK` with `[]`. A non-numeric, zero, or negative `eventId` returns `400 Bad Request`; an unknown positive `eventId` returns `404 Not Found`. Both failures use the consistent non-sensitive response documented in [API error semantics](backend/API_ERRORS.md).
+
 ### Verify Flyway migrations
 
 On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) and then V2 (`seats`). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.
@@ -117,7 +136,7 @@ On macOS / Linux, run `./mvnw clean verify`.
 Testcontainers starts disposable PostgreSQL 17 instances for the database-backed tests. These tests use their own connection settings.
 
 - `BackendApplicationTests` checks that the Spring application context starts with PostgreSQL and its Flyway schema.
-- `EventControllerIntegrationTest` sends requests through MockMvc against real PostgreSQL. It checks HTTP `200`, JSON content type, the empty array, the populated response, ordering by start time and ID, and conversion of offset timestamps to UTC.
+- `EventControllerIntegrationTest` sends requests through MockMvc against real PostgreSQL. It checks the event catalog, seat lookup for a known event, and the documented `400` and `404` seat error responses.
 - `SeatSchemaIntegrationTest` verifies a fresh install and an upgrade from V1 with existing data. It also checks generated seat IDs, event references, nonblank labels, per-event uniqueness and case sensitivity, and the restriction on deleting events with seats.
 - `PingControllerTest` checks HTTP `200` and the JSON `message` field through MockMvc.
 
