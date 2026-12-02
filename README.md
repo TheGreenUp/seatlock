@@ -93,12 +93,12 @@ The example shows an existing catalog. Migrations create empty tables. Press `Ct
 curl -i http://localhost:8080/api/v1/events/30/seats
 ```
 
-A successful response uses HTTP `200 OK`. Each item contains the seat `id`, its `eventId`, and its `label`:
+A successful response uses HTTP `200 OK`. Each item contains the seat `id` and `label`. Seats are ordered by `id` ascending:
 
 ```json
 [
-  {"id": 101, "eventId": 30, "label": "A1"},
-  {"id": 102, "eventId": 30, "label": "A2"}
+  {"id": 101, "label": "A1"},
+  {"id": 102, "label": "A2"}
 ]
 ```
 
