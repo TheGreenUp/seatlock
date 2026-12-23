@@ -93,20 +93,26 @@ The example shows an existing catalog. Migrations create empty tables. Press `Ct
 curl -i http://localhost:8080/api/v1/events/30/seats
 ```
 
-A successful response uses HTTP `200 OK`. Each item contains the seat `id` and `label`. Seats are ordered by `id` ascending:
+A successful response uses HTTP `200 OK`. Each item contains the seat `id`, `label` and effective `status` (`AVAILABLE` or `HELD`). Seats are ordered by `id` ascending:
 
 ```json
 [
-  {"id": 101, "label": "A1"},
-  {"id": 102, "label": "A2"}
+  {"id": 101, "label": "A1", "status": "AVAILABLE"},
+  {"id": 102, "label": "A2", "status": "AVAILABLE"}
 ]
 ```
 
 An existing event without assigned seats returns `200 OK` with `[]`. A non-numeric, zero, or negative `eventId` returns `400 Bad Request`; an unknown positive `eventId` returns `404 Not Found`. Both failures use the consistent non-sensitive response documented in [API error semantics](backend/API_ERRORS.md).
 
+### Temporarily hold one seat
+
+`POST /api/v1/events/{eventId}/seats/{seatId}/holds` returns `201` with a server-generated `holdId` and a UTC `expiresAt`, using a fixed five-minute TTL. An active hold returns `409`; unknown/cross-event seats return `404`; invalid IDs return `400`. Expired holds appear as `AVAILABLE` in inventory and can be acquired again. The inventory never exposes hold IDs.
+
+See [seat hold design and contract](backend/SEAT_HOLDS.md) for transaction boundaries, database time, expiration semantics, concurrency tests and limitations.
+
 ### Verify Flyway migrations
 
-On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) and then V2 (`seats`). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.
+On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) then V2 (`seats`), then V3 (hold fields and invariants). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.
 
 For the Docker example above, inspect the migration history with:
 
@@ -114,7 +120,7 @@ For the Docker example above, inspect the migration history with:
 docker exec seatlock-postgres psql -U seatlock -d seatlock -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
 ```
 
-Expect one successful entry each for versions `1` and `2`. Restarting the backend leaves both entries unchanged.
+Expect one successful entry each for versions `1`, `2` and `3`. Restarting the backend leaves the entries unchanged.
 
 ## Database schema
 

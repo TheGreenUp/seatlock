@@ -43,7 +43,7 @@ class SeatSchemaIntegrationTest {
     void createsEventsAndSeatsOnAnEmptyDatabase() {
         assertTrue(tableExists(jdbc, "public.events"));
         assertTrue(tableExists(jdbc, "public.seats"));
-        assertEquals(List.of("1", "2"), jdbc.queryForList(
+        assertEquals(List.of("1", "2", "3"), jdbc.queryForList(
                 "SELECT version FROM flyway_schema_history WHERE success AND version IS NOT NULL ORDER BY installed_rank",
                 String.class));
     }
