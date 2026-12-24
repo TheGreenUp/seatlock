@@ -91,20 +91,30 @@ The example shows an existing catalog. Migrations create empty tables. Press `Ct
 curl -i http://localhost:8080/api/v1/events/30/seats
 ```
 
-A successful response uses HTTP `200 OK`. Each item contains the seat `id` and `label`. Seats are ordered by `id` ascending:
+A successful response uses HTTP `200 OK`. Each item contains the seat `id`, `label` and effective `status` (`AVAILABLE` or `HELD`). Seats are ordered by `id` ascending:
 
 ```json
 [
-  {"id": 101, "label": "A1"},
-  {"id": 102, "label": "A2"}
+  {"id": 101, "label": "A1", "status": "AVAILABLE"},
+  {"id": 102, "label": "A2", "status": "AVAILABLE"}
 ]
 ```
 
 An existing event without assigned seats returns `200 OK` with `[]`. A non-numeric, zero, or negative `eventId` returns `400 Bad Request`; an unknown positive `eventId` returns `404 Not Found`. Both failures use the consistent non-sensitive response documented in [API error semantics](API_ERRORS.md).
 
+### Temporarily hold one seat
+
+```sh
+curl -i -X POST http://localhost:8080/api/v1/events/30/seats/101/holds
+```
+
+A successful request returns HTTP `201 Created` with a server-generated `holdId` and a UTC `expiresAt`, using a fixed five-minute TTL. An active hold returns `409 Conflict`; unknown or cross-event seats return `404 Not Found`; invalid IDs return `400 Bad Request`. Expired holds appear as `AVAILABLE` in inventory and can be acquired again. The inventory never exposes hold IDs.
+
+See [seat hold design and contract](SEAT_HOLDS.md) for transaction boundaries, database time, expiration semantics, concurrency tests and limitations.
+
 ### Verify Flyway migrations
 
-On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) and then V2 (`seats`). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.
+On startup, Flyway applies pending migrations. An empty database gets V1 (`events`), V2 (`seats`), and V3 (hold fields and invariants). A database already at V1 receives V2 and V3; one already at V2 receives only V3. Existing events and seats are preserved. On the next startup against the same database, Flyway reports that the schema is up to date.
 
 For the Docker example above, inspect the migration history with:
 
@@ -112,12 +122,14 @@ For the Docker example above, inspect the migration history with:
 docker exec seatlock-postgres psql -U seatlock -d seatlock -c "SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;"
 ```
 
-Expect one successful entry each for versions `1` and `2`. Restarting the backend leaves both entries unchanged.
+Expect one successful entry each for versions `1`, `2` and `3`. Restarting the backend leaves the entries unchanged.
 
 ## Database schema
 
 - [V1 — Events](src/main/resources/db/migration/V1__create_events.sql) creates `events` with a generated numeric ID, a required nonblank name, and a required start time.
 - [V2 — Seats](src/main/resources/db/migration/V2__create_seats.sql) creates `seats` with a generated numeric ID, a required `event_id` referencing `events.id`, and a required nonblank `label` such as `A1`.
+
+- [V3 — Seat holds](src/main/resources/db/migration/V3__add_seat_holds.sql) adds nullable hold IDs and expiration timestamps with consistency and uniqueness constraints.
 
 A label is unique within its event. For example, two different events can each have an `A1`, while a second `A1` in the same event is rejected. Label comparison is case-sensitive, so `A1` and `a1` are distinct. PostgreSQL also rejects deleting an event that still has seats. Seat inventory is currently managed at the database level.
 
@@ -136,6 +148,9 @@ Testcontainers starts disposable PostgreSQL 17 instances for the database-backed
 - `BackendApplicationTests` checks that the Spring application context starts with PostgreSQL and its Flyway schema.
 - `EventControllerIntegrationTest` sends requests through MockMvc against real PostgreSQL. It checks the event catalog, seat lookup for a known event, and the documented `400` and `404` seat error responses.
 - `SeatSchemaIntegrationTest` verifies a fresh install and an upgrade from V1 with existing data. It also checks generated seat IDs, event references, nonblank labels, per-event uniqueness and case sensitivity, and the restriction on deleting events with seats.
+- `SeatHoldControllerTest` checks the HTTP hold contract and errors.
+- `SeatHoldIntegrationTest` checks acquisition, expiration and concurrent contenders on PostgreSQL.
+- `SeatHoldSchemaIntegrationTest` checks the migration and stored invariants.
 - `PingControllerTest` checks HTTP `200` and the JSON `message` field through MockMvc.
 
 GitHub Actions runs the same Maven verification on Linux with JDK 21 when a pull request targeting `main` is opened or updated.

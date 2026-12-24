@@ -4,7 +4,6 @@ import dev.seatlock.dto.EventDto;
 import dev.seatlock.dto.SeatDto;
 import dev.seatlock.service.EventService;
 import dev.seatlock.util.EventMapper;
-import dev.seatlock.util.SeatMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,8 +28,6 @@ public class EventController {
 
     @GetMapping("/events/{eventId}/seats")
     public List<SeatDto> fetchEventSeats(@PathVariable Long eventId) {
-        return eventService.fetchEventSeats(eventId).stream()
-                .map(SeatMapper::toDto)
-                .toList();
+        return eventService.fetchEventSeats(eventId);
     }
 }

@@ -20,3 +20,5 @@ Both cases return the same JSON shape:
 ```
 
 Responses intentionally do not echo the supplied ID, exception details, database details, or stack traces.
+
+For single-seat hold POST responses (400, 404, 409), see [the hold API contract](SEAT_HOLDS.md).

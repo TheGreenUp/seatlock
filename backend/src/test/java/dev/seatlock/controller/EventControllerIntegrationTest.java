@@ -106,9 +106,9 @@ class EventControllerIntegrationTest {
                         content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON),
                         content().json("""
                                 [
-                                  {"id": 10, "label": "A1"},
-                                  {"id": 20, "label": "A2"},
-                                  {"id": 30, "label": "A3"}
+                                  {"id": 10, "label": "A1", "status": "AVAILABLE"},
+                                  {"id": 20, "label": "A2", "status": "AVAILABLE"},
+                                  {"id": 30, "label": "A3", "status": "AVAILABLE"}
                                 ]
                                 """, JsonCompareMode.STRICT)
                 );
