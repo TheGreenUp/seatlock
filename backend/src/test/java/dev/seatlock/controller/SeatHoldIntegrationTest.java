@@ -3,6 +3,7 @@ package dev.seatlock.controller;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +35,7 @@ import java.util.function.BooleanSupplier;
 import static org.hamcrest.Matchers.aMapWithSize;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -239,6 +241,155 @@ class SeatHoldIntegrationTest {
             executor.shutdownNow();
             assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
         }
+    }
+
+    @Test
+    void releasesActiveHoldClearsBothFieldsAndAllowsANewAcquisition() throws Exception {
+        UUID first = acquire(seatId);
+        UUID other = acquire(otherSeatId);
+        Instant otherExpiration = storedExpiration(otherSeatId);
+
+        release(first).andExpect(status().isNoContent()).andExpect(content().string(""));
+        assertNull(storedId(seatId));
+        assertNull(storedExpiration(seatId));
+        mvc.perform(get("/api/v1/events/{event}/seats", eventId))
+                .andExpect(jsonPath("$[0].status").value("AVAILABLE"))
+                .andExpect(jsonPath("$[0].holdId").doesNotExist())
+                .andExpect(jsonPath("$[1].status").value("HELD"));
+        assertEquals(other, storedId(otherSeatId));
+        assertEquals(otherExpiration, storedExpiration(otherSeatId));
+
+        release(first).andExpect(status().isNoContent());
+        assertNotEquals(first, acquire(seatId));
+    }
+
+    @Test
+    void releasesMatchingExpiredHoldAndAlreadyAvailableSeat() throws Exception {
+        release(UUID.randomUUID()).andExpect(status().isNoContent());
+        assertNull(storedId(seatId));
+        assertNull(storedExpiration(seatId));
+
+        UUID held = acquire(seatId);
+        expireSeat();
+        release(held).andExpect(status().isNoContent());
+        assertNull(storedId(seatId));
+        assertNull(storedExpiration(seatId));
+        release(held).andExpect(status().isNoContent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void mismatchedIdentifierPreservesActiveAndExpiredHolds(boolean expired) throws Exception {
+        UUID held = acquire(seatId);
+        if (expired) {
+            expireSeat();
+        }
+        Instant expiration = storedExpiration(seatId);
+        release(UUID.randomUUID()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("HOLD_MISMATCH"));
+        assertEquals(held, storedId(seatId));
+        assertEquals(expiration, storedExpiration(seatId));
+    }
+
+    @Test
+    void delayedReleaseCannotClearOrShortenANewerHold() throws Exception {
+        UUID first = acquire(seatId);
+        expireSeat();
+        UUID second = acquire(seatId);
+        Instant secondExpiration = storedExpiration(seatId);
+
+        release(first).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("HOLD_MISMATCH"));
+        assertEquals(second, storedId(seatId));
+        assertEquals(secondExpiration, storedExpiration(seatId));
+        inventory("HELD");
+    }
+
+    @Test
+    void releaseOfUnknownOrCrossEventResourcesDoesNotMutateHeldSeats() throws Exception {
+        UUID held = acquire(seatId);
+        Instant expiration = storedExpiration(seatId);
+        mvc.perform(delete(url(Long.MAX_VALUE, seatId) + "/" + held)).andExpect(status().isNotFound());
+        mvc.perform(delete(url(eventId, Long.MAX_VALUE) + "/" + held)).andExpect(status().isNotFound());
+        mvc.perform(delete(url(otherEventId, seatId) + "/" + held)).andExpect(status().isNotFound());
+        assertEquals(held, storedId(seatId));
+        assertEquals(expiration, storedExpiration(seatId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "9223372036854775808"})
+    void releaseRejectsInvalidNumericIdsWithoutMutation(String invalid) throws Exception {
+        UUID held = acquire(seatId);
+        Instant expiration = storedExpiration(seatId);
+        mvc.perform(delete("/api/v1/events/{event}/seats/{seat}/holds/{hold}", invalid, seatId, held))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_EVENT_ID"));
+        mvc.perform(delete("/api/v1/events/{event}/seats/{seat}/holds/{hold}", eventId, invalid, held))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_SEAT_ID"));
+        assertEquals(held, storedId(seatId));
+        assertEquals(expiration, storedExpiration(seatId));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid", "1-1-1-1-1", "e6a51a71-272f-4019-af18-7f7761390aag"})
+    void releaseRejectsMalformedUuidWithoutMutation(String invalid) throws Exception {
+        UUID held = acquire(seatId);
+        Instant expiration = storedExpiration(seatId);
+        mvc.perform(delete(url(eventId, seatId) + "/" + invalid)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_HOLD_ID"));
+        assertEquals(held, storedId(seatId));
+        assertEquals(expiration, storedExpiration(seatId));
+    }
+
+    @RepeatedTest(8)
+    void concurrentExpiredReleaseAndReacquisitionPreserveTheNewWinner() throws Exception {
+        UUID first = acquire(seatId);
+        expireSeat();
+        var start = new CyclicBarrier(2);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<MvcResult> releasing = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return release(first).andReturn();
+            });
+            Future<MvcResult> acquiring = executor.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return request(seatId).andReturn();
+            });
+            MvcResult acquired = acquiring.get(15, TimeUnit.SECONDS);
+            MvcResult released = releasing.get(15, TimeUnit.SECONDS);
+            assertEquals(201, acquired.getResponse().getStatus());
+            int releaseStatus = released.getResponse().getStatus();
+            assertTrue(releaseStatus == 204 || releaseStatus == 409,
+                    "Unexpected release status: " + releaseStatus);
+            UUID second = UUID.fromString(field(acquired, "holdId"));
+            assertNotEquals(first, second);
+            assertEquals(second, storedId(seatId));
+            assertEquals(Instant.parse(field(acquired, "expiresAt")), storedExpiration(seatId));
+            if (releaseStatus == 409) {
+                assertEquals("HOLD_MISMATCH", field(released, "code"));
+            } else {
+                assertEquals("", released.getResponse().getContentAsString());
+            }
+            assertNull(storedId(otherSeatId));
+        } finally {
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+        }
+    }
+
+    private UUID acquire(long seat) throws Exception {
+        return UUID.fromString(field(request(seat).andExpect(status().isCreated()).andReturn(), "holdId"));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions release(UUID holdId) throws Exception {
+        return mvc.perform(delete(url(eventId, seatId) + "/" + holdId));
+    }
+
+    private Instant storedExpiration(long seat) {
+        return jdbc.queryForObject("SELECT hold_expires_at FROM seats WHERE id = ?",
+                (row, index) -> {
+                    var timestamp = row.getTimestamp(1);
+                    return timestamp == null ? null : timestamp.toInstant();
+                }, seat);
     }
 
     private void inventory(String expectedStatus) throws Exception {

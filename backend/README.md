@@ -102,6 +102,17 @@ A successful response uses HTTP `200 OK`. Each item contains the seat `id` and `
 
 An existing event without assigned seats returns `200 OK` with `[]`. A non-numeric, zero, or negative `eventId` returns `400 Bad Request`; an unknown positive `eventId` returns `404 Not Found`. Both failures use the consistent non-sensitive response documented in [API error semantics](API_ERRORS.md).
 
+### Release a single-seat hold
+
+Send `DELETE /api/v1/events/{eventId}/seats/{seatId}/holds/{holdId}` with the ID
+returned by POST. A matching active or expired hold is cleared and returns `204`
+with no body. A known seat without a hold also returns `204`. A different stored
+hold returns `409 HOLD_MISMATCH` without changing it. Invalid IDs return `400`;
+unknown/cross-event seats return `404`.
+
+See [the release walkthrough](SL10_RELEASE.md) for the state table, transaction
+boundary, stale-request scenario and tests.
+
 ### Verify Flyway migrations
 
 On startup, Flyway applies pending migrations. An empty database gets V1 (`events`) and then V2 (`seats`). A database already at V1 keeps its existing events and receives only V2. On the next startup against the same database, Flyway reports that the schema is up to date.

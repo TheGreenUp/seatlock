@@ -37,6 +37,25 @@ public class SeatHoldRepository {
                 """, Long.class, eventId, seatId).isEmpty();
     }
 
+    // The Optional describes the seat's existence; a null holdId describes a free seat.
+    public Optional<LockedSeat> findSeatHoldForUpdate(long eventId, long seatId) {
+        return jdbc.query("""
+                SELECT hold_id FROM seats WHERE event_id = ? AND id = ? FOR UPDATE
+                """, (row, index) -> new LockedSeat(row.getObject("hold_id", UUID.class)), eventId, seatId)
+                .stream().findFirst();
+    }
+
+    // Must run in the same transaction as findSeatHoldForUpdate.
+    public int clearMatchingHold(long eventId, long seatId, UUID holdId) {
+        return jdbc.update("""
+                UPDATE seats SET hold_id = NULL, hold_expires_at = NULL
+                WHERE event_id = ? AND id = ? AND hold_id = ?
+                """, eventId, seatId, holdId);
+    }
+
+    public record LockedSeat(UUID holdId) {
+    }
+
     // Called after lockSeat in the SAME transaction. Time is sampled after any lock wait.
     public Optional<SeatHoldDto> acquireIfAvailable(long eventId, long seatId, UUID holdId) {
         return jdbc.query("""
