@@ -79,14 +79,10 @@ Run from backend with Docker available: `mvnw.cmd clean verify` on Windows, `./m
 
 This increment has no authentication, ownership, idempotency, confirmation, cancellation, multi-seat holds or payment. A hold ID is a reference, not an authentication credential. Client retries after a lost successful response may receive 409 because there is no idempotency contract yet. Inventory does not leak another client's hold ID. Public production readiness is outside this increment.
 
-## Execution evidence (2026-12-23)
+## CI verification
 
-Base commit: `630faa99afcaed8f0fe00ae5f5db4f445664d1dc`, from the human's `feature/SL-9-add-seats-hold` checkout. Work was implemented in an isolated copy because the original checkout is not a writable sandbox root. The original staged empty V3 and modified frontend README were preserved.
+On 2026-12-26, the [Backend CI run for PR #11](https://github.com/TheGreenUp/seatlock/actions/runs/51944743305/job/160603049070) verified commit `e7c94ee` on Ubuntu with JDK 21. From `backend`, `./mvnw clean verify` finished with `BUILD SUCCESS`. All 49 tests passed with no failures, errors, or skips.
 
-1. `mvn -B clean verify`: application and all seven test source files compiled. Docker-backed initialization failed. The existing ping test then stalled on Mockito/ByteBuddy self-attachment (`could not open (5) pipe ... javatool`); this first run was interrupted.
-2. `mvn -B -Dtest=SeatHoldControllerTest -DforkCount=0 test`: BUILD SUCCESS, 7 tests, 0 failures, 0 errors, 0 skipped.
-3. `mvn -B clean verify -DargLine=-javaagent:<local mockito-core-5.24.0.jar> -Dsurefire.exitTimeout=10`: completed Maven test reporting with BUILD FAILURE. Preloading the existing Mockito agent fixed the self-attach issue without changing the project's build configuration. Surefire reported 13 entries: 8 passed, 5 initialization errors, 0 assertion failures, 0 skipped. The 8 passing tests are the new HTTP contract tests (7) and the existing ping test (1). The five errors are the PostgreSQL-backed suites, including the new schema and hold suites; each initializationError is NOT an executed acceptance test.
-
-Docker CLI and Testcontainers both report denied access to the Docker named pipe. Real migration, SQL, expiration and concurrency behavior remain BLOCKED in this runtime. They must be executed in an environment with accessible Docker before acceptance. No green CI, formal review, commit, push, merge or Jira transition is claimed.
-
-`git diff --check` passed. The final patch targets feature/SL-9-add-seats-hold at commit 630faa99afcaed8f0fe00ae5f5db4f445664d1dc and creates V3 as a new file. During implementation the human temporarily switched to main and then returned to SL-9; no branch switches or original files were changed by this implementation. The initially staged empty V3 is no longer present in the final target checkout. Its scope is README plus backend implementation, tests and documentation; no frontend or CI files are included.
+- `SeatHoldSchemaIntegrationTest` passed all 6 PostgreSQL migration and constraint cases.
+- `SeatHoldIntegrationTest` passed all 13 PostgreSQL-backed cases, including hold expiry and concurrent acquisition.
+- `SeatHoldControllerTest` passed all 7 HTTP contract cases.
