@@ -14,8 +14,6 @@ Browse the event catalog and look up the seats assigned to an event. Seat reserv
 | `GET /api/v1/events` | Events ordered by start time |
 | `GET /api/v1/events/{eventId}/seats` | Seats for an event, ordered by ID |
 
-## Run locally
-
 You'll need JDK 21 and PostgreSQL 17. Docker can run PostgreSQL locally and is required for the Testcontainers suite. The included Maven Wrapper handles Maven.
 
 1. [Start PostgreSQL](backend/README.md#start-postgresql).

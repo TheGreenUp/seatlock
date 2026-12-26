@@ -31,12 +31,33 @@ public class GlobalControllerAdvice {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(EVENT_NOT_FOUND);
     }
 
+    @ExceptionHandler(InvalidSeatIdException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidSeatId() {
+        return ResponseEntity.badRequest().body(new ApiErrorResponse(
+                400, "INVALID_SEAT_ID", "Seat ID must be a positive number"));
+    }
+
+    @ExceptionHandler(SeatNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleSeatNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ApiErrorResponse(
+                404, "SEAT_NOT_FOUND", "Seat was not found for this event"));
+    }
+
+    @ExceptionHandler(SeatHeldException.class)
+    public ResponseEntity<ApiErrorResponse> handleSeatHeld() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiErrorResponse(
+                409, "SEAT_HELD", "Seat is currently held"));
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
         if ("eventId".equals(exception.getName())) {
             return ResponseEntity.badRequest().body(INVALID_EVENT_ID);
         }
 
+        if ("seatId".equals(exception.getName())) {
+            return handleInvalidSeatId();
+        }
         ApiErrorResponse response = new ApiErrorResponse(
                 HttpStatus.BAD_REQUEST.value(),
                 "INVALID_REQUEST",
