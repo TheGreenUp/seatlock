@@ -49,6 +49,18 @@ public class GlobalControllerAdvice {
                 409, "SEAT_HELD", "Seat is currently held"));
     }
 
+    @ExceptionHandler(InvalidHoldIdException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidHoldId() {
+        return ResponseEntity.badRequest().body(new ApiErrorResponse(
+                400, "INVALID_HOLD_ID", "Hold ID must be a UUID"));
+    }
+
+    @ExceptionHandler(HoldMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleHoldMismatch() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiErrorResponse(
+                409, "HOLD_MISMATCH", "Seat has a different hold"));
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
         if ("eventId".equals(exception.getName())) {
