@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -88,5 +88,49 @@ describe('event catalog', () => {
     const { unmount } = render(<App />);
     unmount();
     expect(signal?.aborted).toBe(true);
+  });
+
+  it('opens the chosen inventory and returns keyboard focus to the same event without reloading the catalog', async () => {
+    const user = userEvent.setup();
+    const fetch = vi.fn().mockResolvedValueOnce(json(events)).mockResolvedValueOnce(json([
+      { id: 1, label: 'B 1', status: 'HELD' },
+    ]));
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+    const action = await screen.findByRole('button', { name: 'View seats for Board Game Night' });
+    action.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('list', { name: 'Seat inventory' })).toHaveTextContent('B 1');
+    expect(screen.getByRole('heading', { level: 1, name: 'Board Game Night' })).toHaveFocus();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/events', '/api/v1/events/40/seats']);
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Back to catalog' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(action).toHaveFocus();
+    expect(screen.getByRole('list')).toBeVisible();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaving pending inventory aborts it and choosing another event cannot display the old seats', async () => {
+    const user = userEvent.setup();
+    let finish!: (response: Response) => void;
+    let oldSignal!: AbortSignal;
+    const fetch = vi.fn().mockResolvedValueOnce(json(events))
+      .mockImplementationOnce((_url, options: RequestInit) => {
+        oldSignal = options.signal as AbortSignal;
+        return new Promise<Response>(resolve => { finish = resolve; });
+      })
+      .mockResolvedValueOnce(json([{ id: 2, label: 'New event seat', status: 'AVAILABLE' }]));
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'View seats for Board Game Night' }));
+    await user.click(screen.getByRole('button', { name: 'Back to catalog' }));
+    expect(oldSignal.aborted).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'View seats for Film Screening' }));
+    expect(await screen.findByRole('list', { name: 'Seat inventory' })).toHaveTextContent('New event seat');
+    // Let the obsolete request complete despite its aborted signal.
+    await act(async () => finish(json([{ id: 1, label: 'Obsolete seat', status: 'HELD' }])));
+    await screen.findByText('New event seat');
+    expect(screen.queryByText('Obsolete seat')).not.toBeInTheDocument();
   });
 });

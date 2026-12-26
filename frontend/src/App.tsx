@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { fetchEvents, type CatalogEvent } from './api/events';
+import SeatInventory from './SeatInventory';
 
 type CatalogState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; events: CatalogEvent[] };
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -12,6 +13,12 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', {
 export default function App() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<CatalogState>({ kind: 'loading' });
+  const [selectedEvent, setSelectedEvent] = useState<CatalogEvent | null>(null);
+  const returnTarget = useRef<HTMLButtonElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!selectedEvent) returnTarget.current?.focus();
+  }, [selectedEvent]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,7 +32,7 @@ export default function App() {
 
   return (
     <>
-      <a className="skip-link" href="#catalog">Skip to events</a>
+      <a className="skip-link" href="#catalog">{selectedEvent ? 'Skip to seats' : 'Skip to events'}</a>
       <header className="site-header">
         <a className="brand" href="/" aria-label="SeatLock home">
           <span className="brand-mark" aria-hidden="true">S</span>SeatLock<span className="accent">.</span>
@@ -33,6 +40,7 @@ export default function App() {
         <span className="header-caption">Good moments start here</span>
       </header>
       <main id="catalog" tabIndex={-1}>
+        <div hidden={selectedEvent !== null}>
         <section className="intro" aria-labelledby="page-title">
           <p className="eyebrow"><span aria-hidden="true" /> THE EVENT CATALOG</p>
           <h1 id="page-title">Make time for<br /><em>something good.</em></h1>
@@ -70,9 +78,15 @@ export default function App() {
                 <span>{dateFormat.format(new Date(event.startsAt))}</span>
                 <span className="event-hour">{timeFormat.format(new Date(event.startsAt))} UTC</span>
               </time>
+              <button className="view-seats" aria-label={`View seats for ${event.name}`} onClick={click => {
+                returnTarget.current = click.currentTarget;
+                setSelectedEvent(event);
+              }}>View seats</button>
             </li>)}
           </ol>}
         </section>
+        </div>
+        {selectedEvent && <SeatInventory key={selectedEvent.id} event={selectedEvent} onBack={() => setSelectedEvent(null)} />}
       </main>
       <footer><span>SeatLock<span className="accent">.</span></span><p>A place for your next experience.</p><span className="footer-note">SHOW UP. MAKE MEMORIES.</span></footer>
     </>
